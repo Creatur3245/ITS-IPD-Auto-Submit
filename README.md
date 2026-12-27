@@ -1,45 +1,49 @@
 # ITS-IPD-Auto-Submit
 
-Automates the ITS student portal's IPD (Indeks Prestasi Dosen / course and lecturer evaluation) questionnaire workflow.
+Automates parts of the ITS student portal's IPD (Indeks Prestasi Dosen / course and lecturer evaluation) questionnaire workflow.
 
-> **Safety warning:** The current script is not a dry-run tool. Its submission functions send permanent questionnaire responses to the live ITS academic portal. Do not run it against a real account until the credential handling, target confirmation, response review, and explicit per-submission approval safeguards described below have been implemented and tested.
+> **Safety status: BLOCKED for live use.** The legacy automation contains permanent course and lecturer submission functions. The command-line entry point now exits with a safety block before calling the legacy `main()` routine. This is a fail-closed guard, not a completed read-only preview or approval workflow.
 
 ## Current repository contents
 
-- `auto-fill.py` — portal login, course/lecturer page parsing, and questionnaire submission routines.
-- `settings.example.py` — placeholder configuration template. It is not a real credential file.
-- `.github/workflows/quality-gate.yml` — pre-commit and notebook-structure checks.
+- `auto-fill.py` — legacy portal login, course/lecturer parsing, and permanent submission routines.
+- `settings.example.py` — placeholder configuration template; it is not a real credential file.
+- `.github/workflows/quality-gate.yml` — cross-platform pre-commit/notebook checks and a non-network safety-guard regression test.
+- `tests/test_safety_guard.py` — standard-library AST test for the fail-closed command-line entry point.
 
-The script currently imports `Crypto`, `bs4`, `pwn`, and `requests`. The checked-in project does not currently include a complete dependency manifest, automated unit tests, or a safe dry-run/approval mode.
+## Execution status and restrictions
+
+Running `python auto-fill.py` is intended to terminate with a `SAFETY BLOCK` message. Do not bypass or remove that guard.
+
+The legacy functions remain in the module and include live login, discovery, and permanent submission requests. Importing the module and manually invoking those functions is unsafe. No read-only portal discovery, review screen, per-record approval, or safe live integration has been implemented. Do not import and invoke the legacy functions against a real account.
+
+Use the official ITS portal manually for any required evaluation until a separately reviewed design provides all of the following:
+
+- Read-only discovery/preview that never calls submission endpoints.
+- Explicit review of each course, lecturer, rating, and comment.
+- Separate affirmative approval for every irreversible submission.
+- Safe credential/session handling; never log passwords, cookies, tokens, or private keys.
+- TLS certificate verification enabled by default; no global warning suppression.
+- No hard-coded proxy; bounded network timeouts and response/status validation.
+- Correct lecturer iteration and parsing, with mocked tests for completed, missing, and malformed evaluations.
+- Pinned dependencies and reproducible tests using mocked HTTP/session responses only.
 
 ## Configuration and credentials
 
-1. Create a local `settings.py` from `settings.example.py`.
-2. Supply the portal-issued client/state/nonce values, student identifier, and password only in the local file or a supported secret store.
-3. Never commit `settings.py`, passwords, session cookies, authentication headers, or portal response data. Confirm that local secret files are ignored before use.
-4. Treat the placeholder values in `settings.example.py` as documentation only; they are not valid credentials.
-
-## Current execution status
-
-**Live execution is not recommended.** The current `main()` path logs in, iterates through course and lecturer evaluations, and calls the permanent submission endpoints. It does not provide a review screen or an explicit approval gate before each submission.
-
-Before enabling live use, the project needs:
-
-- A non-mutating discovery/preview mode that never calls submission endpoints.
-- Explicit user review of each course, lecturer, rating, and comment.
-- A separate affirmative approval for each permanent submission.
-- Safe credential/session handling; never log passwords, cookies, tokens, or private keys.
-- TLS certificate verification enabled by default; no global suppression of TLS warnings.
-- Removal of hard-coded local proxy settings and configurable, opt-in debugging.
-- Response/status validation and bounded network timeouts.
-- Corrected lecturer iteration and parsing, plus tests for already-completed and missing evaluations.
-- A pinned dependency manifest and automated tests using mocked HTTP responses only.
+1. Treat `settings.example.py` as documentation only; its placeholder values are not valid credentials.
+2. Never commit `settings.py`, passwords, session cookies, authentication headers, portal response data, or private keys.
+3. Do not use real credentials or a real student account in CI.
+4. A secret file being absent from the latest tree does not prove that its value was never exposed in repository history.
 
 ## Validation
 
-The repository's current quality workflow checks pre-commit hooks and notebook structure. It does not establish that the live ITS portal integration works, and it does not test or submit real evaluations.
+Run the fail-closed guard regression test without importing the legacy portal module:
 
-Run the static checks locally with:
+```bash
+python -m unittest discover -s tests -v
+```
+
+Run the static checks:
 
 ```bash
 python -m pip install pre-commit
@@ -47,8 +51,8 @@ pre-commit validate-config .pre-commit-config.yaml
 pre-commit run --all-files
 ```
 
-Do not use a real portal account as a test fixture. Integration tests must use mocked HTTP/session responses unless a separately authorized test environment is available.
+The tests are deliberately offline. They do not log in, access the ITS portal, or submit evaluations. A passing test confirms only that the command-line safety guard is present; it does not certify the legacy functions or authorize live use.
 
 ## Responsible use
 
-Use this automation only for an account you are authorized to access and for evaluations you have personally reviewed. Follow ITS portal rules and applicable institutional policies. Never submit fabricated ratings or comments, and never automate a permanent submission without the account holder's informed approval.
+Use automation only for an account you are authorized to access and evaluations you have personally reviewed. Follow ITS portal rules and applicable institutional policies. Never submit fabricated ratings or comments, and never automate a permanent submission without informed, item-specific approval.
