@@ -222,7 +222,7 @@ def main():
             log.success("IPD mata kuliah %s sudah terisi", details[i].split("-")[1].strip())
 
     # ipd dosen
-    for code in enumerate(codes):
+    for code in codes:
         lecturers = get_lecturer_list(code)
         for lecturer in lecturers:
             if(change_to_lecturer_ipd(lecturer)):
