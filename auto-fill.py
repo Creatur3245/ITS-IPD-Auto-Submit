@@ -5,13 +5,11 @@ from typing import List, Tuple
 from settings import *
 from pwn import log
 import requests
-import urllib3
 import base64
 import json
 import re
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-proxy = {'http': 'http://127.0.0.1:8080', 'https': 'http://127.0.0.1:8080'} # burp debug
+
 
 def encrypt(username, password, pubkey) -> bytes:
     public_key = RSA.importKey(pubkey)
@@ -49,7 +47,6 @@ def login():
     try:
         pubkey = soup.find('input', {'id': 'pubkey'})['value']
         pubkey = pubkey.replace("\t", "")
-        log.info(pubkey)
     except Exception as e:
         log.failure('failed to get pubkey')
         exit(1)
@@ -77,8 +74,6 @@ def login():
         log.failure('failed to login')
         exit(1)
 
-    for c in client.cookies:
-        log.info("%s | %s | %s", c.name, c.value, c.domain)
 
 def get_courses() -> Tuple[List[str], List[str]]:
     client.get("https://akademik.its.ac.id/home.php", allow_redirects=True)
@@ -229,6 +224,9 @@ def main():
                 submit_lecturer_ipd()
 
 if __name__ == '__main__':
-    global client
-    client = requests.Session()
-    main()
+    raise SystemExit(
+        "SAFETY BLOCK: automatic ITS-IPD submissions are disabled. "
+        "This legacy script submits permanent evaluations without per-item review. "
+        "Do not bypass this guard; use the official portal manually until a reviewed "
+        "read-only preview and explicit per-submission approval workflow is implemented."
+    )
