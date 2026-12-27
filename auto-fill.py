@@ -95,7 +95,7 @@ def get_courses() -> Tuple[List[str], List[str]]:
     except Exception as e:
         log.failure(f'Failed to parse the course list: {e}')
         exit(1)
-    
+
     for i in range(len(courses_code)):
         log.success(f'{courses_code[i]}: {courses_detail[i]}')
     return courses_code, courses_detail
@@ -116,7 +116,7 @@ def change_to_course_ipd(code) -> bool:
     if res.status_code != 200:
         log.failure('failed to change course: %s', code)
         exit(1)
-    
+
     if 'Anda sudah mengisi kuesioner untuk matakuliah ini' in res.text:
         return False
     return True
