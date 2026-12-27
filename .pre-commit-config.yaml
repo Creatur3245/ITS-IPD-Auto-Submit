@@ -31,17 +31,22 @@ repos:
     hooks:
       - id: actionlint
 
-  # Compatible with repositories retaining Python 3.10 support.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
       - id: shellcheck
         args: [-x]
 
-  - repo: https://github.com/markdownlint/markdownlint
-    rev: v0.18.1
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
     hooks:
-      - id: markdownlint
+      - id: markdownlint-cli2
+        files: '\.md$'
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
 
   # Dockerfile linting uses a version-tagged image. Docker is required.
   - repo: local
