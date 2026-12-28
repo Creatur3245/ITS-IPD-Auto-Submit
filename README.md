@@ -19,15 +19,17 @@ A local helper for reviewing ITS course and lecturer questionnaire pages.
 ## Setup
 
 1. Create a virtual environment.
-2. Install `requirements.txt`.
-3. Copy `settings.example.py` to `settings.py` and fill in your own values.
-4. Keep `settings.py` local; it is ignored by Git.
-5. Run `python auto_fill.py` for an offline preview, then `python auto_fill.py --live-preview --limit 1` only if you authorize a read-only portal login.
-6. Only if the displayed course/lecturer and proposed default score are
+1. Install `requirements.txt`.
+1. Copy `settings.example.py` to `settings.py` and fill in your own values.
+1. Keep `settings.py` local; it is ignored by Git.
+1. Run `python auto_fill.py` for an offline preview. Use
+   `python auto_fill.py --live-preview --limit 1` only if you authorize a
+   read-only portal login.
+1. Only if the displayed course/lecturer and proposed default score are
    correct, verify the live portal's score range, set
    `SCORE_SCALE_CONFIRMED = True` in local `settings.py`, then run
-   `python auto_fill.py --submit --limit 1` and confirm each individual entry.
-   Without that explicit scale confirmation, `--submit` fails closed.
+   `python auto_fill.py --submit --limit 1` and confirm each individual
+   entry. Without that explicit scale confirmation, `--submit` fails closed.
 
 Before each live POST, the script reserves a unique local attempt in
 `submission_attempts.sqlite3`. A second attempt for the same account, term,
