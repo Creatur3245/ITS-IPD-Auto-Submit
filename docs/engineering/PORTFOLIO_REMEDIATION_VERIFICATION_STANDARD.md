@@ -138,22 +138,22 @@ generated assets. A repository license does not override third-party terms.
 
 1. Intake: owner, purpose, data classification, authorization, applicable rules,
    asset inventory.
-2. Static: format/lint/type/schema/notebook validation, secret scan, dependency
+1. Static: format/lint/type/schema/notebook validation, secret scan, dependency
    and license checks.
-3. Unit: deterministic parsing, validation, business-rule, authorization and
+1. Unit: deterministic parsing, validation, business-rule, authorization and
    error tests.
-4. Integration: isolated fixtures/emulators or approved sandbox; no production
+1. Integration: isolated fixtures/emulators or approved sandbox; no production
    secrets by default.
-5. Reproducibility: clean environment, pinned dependencies, deterministic seeds
+1. Reproducibility: clean environment, pinned dependencies, deterministic seeds
    where meaningful, hashed inputs/outputs.
-6. Resilience: unavailable provider/database, timeout, retry, duplicate/replay,
+1. Resilience: unavailable provider/database, timeout, retry, duplicate/replay,
    partial writes, rollback and recovery.
-7. Security: negative authorization, tenant isolation, secret redaction,
+1. Security: negative authorization, tenant isolation, secret redaction,
    vulnerability triage and artifact verification.
-8. Platform: supported runtime, offline/online policy, quotas, accelerator and
+1. Platform: supported runtime, offline/online policy, quotas, accelerator and
    submission constraints.
-9. Independent review: source, data rights, claims, logs, exact SHA.
-10. Release: explicit owner approval, required checks green, verified
+1. Independent review: source, data rights, claims, logs, exact SHA.
+1. Release: explicit owner approval, required checks green, verified
     provenance, backup/rollback, monitoring and post-release evidence.
 
 ## Evidence ledger and notification
