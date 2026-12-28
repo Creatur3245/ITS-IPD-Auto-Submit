@@ -247,9 +247,14 @@ def validate_settings() -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--live-preview",
+        action="store_true",
+        help="Log in and read current portal status without submitting anything.",
+    )
+    parser.add_argument(
         "--submit",
         action="store_true",
-        help="Enable per-course/per-lecturer interactive submissions. Default is preview only.",
+        help="Enable per-course/per-lecturer interactive submissions. Requires a separate exact YES for each item.",
     )
     parser.add_argument("--limit", type=int, default=None, help="Limit courses processed (testing).")
     parser.add_argument("--debug", action="store_true")
@@ -262,6 +267,11 @@ def main() -> int:
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(levelname)s: %(message)s",
     )
+    if args.limit is not None and args.limit < 1:
+        raise ValueError("--limit must be positive")
+    if not args.live_preview and not args.submit:
+        LOG.info("Offline preview only: no credentials read, no login, and no network requests. Use --live-preview for an explicit read-only portal check.")
+        return 0
     validate_settings()
     if args.submit and not SCORE_SCALE_CONFIRMED:
         raise RuntimeError("Before submitting, verify the live portal score scale and set SCORE_SCALE_CONFIRMED = True in local settings.py.")
@@ -273,8 +283,6 @@ def main() -> int:
         login(session)
         courses = get_courses(session)
         if args.limit is not None:
-            if args.limit < 1:
-                raise ValueError("--limit must be positive")
             courses = courses[:args.limit]
 
         for code, detail in courses:
