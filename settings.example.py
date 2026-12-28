@@ -16,6 +16,7 @@ SEMESTER_TERM = "REPLACE_WITH_CURRENT_SEMESTER"
 
 # Verify the portal's current questionnaire scale before changing this.
 DEFAULT_PENILAIAN = 3
+SCORE_SCALE_CONFIRMED = False  # Set True only after checking the live portal's current scale.
 
 # Optional local debugging proxy. TLS certificate verification remains enabled.
 PROXY_URL = None
