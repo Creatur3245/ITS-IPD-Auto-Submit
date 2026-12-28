@@ -29,9 +29,18 @@ A local helper for reviewing ITS course and lecturer questionnaire pages.
    `python auto_fill.py --submit --limit 1` and confirm each individual entry.
    Without that explicit scale confirmation, `--submit` fails closed.
 
+Before each live POST, the script reserves a unique local attempt in
+`submission_attempts.sqlite3`. A second attempt for the same account, term,
+course/lecturer item is blocked even if the first response was ambiguous. The
+ledger stores a hashed account identifier and attempt metadata, not passwords
+or session cookies. It is local to this machine and does not prevent duplicate
+submissions from another device.
+
 The script does not claim a questionnaire was accepted merely because the
-server returned HTTP 200. Verify completion in the official portal after every
-request.
+server returned HTTP 200. It re-reads the portal state and marks an attempt
+`portal_verified` only when the portal reports completion. If a request times
+out or its state is uncertain, inspect the official portal before manually
+resetting that one ledger entry; do not delete the whole ledger to force a retry.
 
 ## Limitations
 
