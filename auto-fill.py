@@ -23,21 +23,20 @@ from Crypto.Cipher import PKCS1_v1_5
 from Crypto.PublicKey import RSA
 
 try:
-    from settings import (
-        CLIENT_ID, DEFAULT_PENILAIAN, NONCE, NRP, PASSWORD, SEMESTER_TERM,
-        STATE, TAHUN_AJARAN,
-    )
-except ImportError as exc:
-    raise SystemExit(
-        "Missing settings.py. Copy settings.example.py to settings.py and fill "
-        "your own values locally; never commit settings.py."
-    ) from exc
-
-try:
-    from settings import PROXY_URL, REQUEST_TIMEOUT
+    import settings as _settings
 except ImportError:
-    PROXY_URL = None
-    REQUEST_TIMEOUT = (5, 20)
+    _settings = None
+
+CLIENT_ID = getattr(_settings, "CLIENT_ID", "")
+DEFAULT_PENILAIAN = getattr(_settings, "DEFAULT_PENILAIAN", 3)
+NONCE = getattr(_settings, "NONCE", "")
+NRP = getattr(_settings, "NRP", "")
+PASSWORD = getattr(_settings, "PASSWORD", "")
+SEMESTER_TERM = getattr(_settings, "SEMESTER_TERM", "")
+STATE = getattr(_settings, "STATE", "")
+TAHUN_AJARAN = getattr(_settings, "TAHUN_AJARAN", "")
+PROXY_URL = getattr(_settings, "PROXY_URL", None)
+REQUEST_TIMEOUT = getattr(_settings, "REQUEST_TIMEOUT", (5, 20))
 
 LOG = logging.getLogger("its_ipd")
 LOGIN_URL = "https://my.its.ac.id/signin"
@@ -227,6 +226,8 @@ def confirm_submission(enabled: bool, description: str, input_fn=input) -> bool:
 
 
 def validate_settings() -> None:
+    if _settings is None:
+        raise RuntimeError("Missing settings.py. Copy settings.example.py locally; never commit settings.py.")
     required = {
         "CLIENT_ID": CLIENT_ID, "NRP": NRP, "PASSWORD": PASSWORD,
         "TAHUN_AJARAN": TAHUN_AJARAN, "SEMESTER_TERM": SEMESTER_TERM,
