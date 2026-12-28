@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import logging
 import os
 import re
+import sqlite3
 import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urljoin
 
@@ -37,6 +42,7 @@ STATE = getattr(_settings, "STATE", "")
 TAHUN_AJARAN = getattr(_settings, "TAHUN_AJARAN", "")
 PROXY_URL = getattr(_settings, "PROXY_URL", None)
 REQUEST_TIMEOUT = getattr(_settings, "REQUEST_TIMEOUT", (5, 20))
+ATTEMPT_LEDGER_PATH = Path(__file__).with_name("submission_attempts.sqlite3")
 
 LOG = logging.getLogger("its_ipd")
 LOGIN_URL = "https://my.its.ac.id/signin"
@@ -225,6 +231,72 @@ def confirm_submission(enabled: bool, description: str, input_fn=input) -> bool:
     return answer.strip() == "YES"
 
 
+def reserve_submission_attempt(item_type: str, item_id: str) -> str:
+    """Persist a one-attempt reservation before sending a live submission POST."""
+    if item_type not in {"course", "lecturer"} or not item_id.strip():
+        raise ValueError("A valid submission item type and ID are required.")
+    account_hash = hashlib.sha256(NRP.encode("utf-8")).hexdigest()
+    attempt_id = str(uuid.uuid4())
+    with sqlite3.connect(ATTEMPT_LEDGER_PATH) as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS submission_attempts (
+                account_hash TEXT NOT NULL,
+                academic_year TEXT NOT NULL,
+                semester_term TEXT NOT NULL,
+                item_type TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                attempt_id TEXT NOT NULL UNIQUE,
+                state TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                http_status INTEGER,
+                PRIMARY KEY (account_hash, academic_year, semester_term, item_type, item_id)
+            )
+            """
+        )
+        try:
+            db.execute(
+                """
+                INSERT INTO submission_attempts
+                    (account_hash, academic_year, semester_term, item_type, item_id,
+                     attempt_id, state, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'reserved', ?)
+                """,
+                (
+                    account_hash, str(TAHUN_AJARAN), str(SEMESTER_TERM),
+                    item_type, item_id, attempt_id, datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            row = db.execute(
+                """
+                SELECT attempt_id, state, http_status FROM submission_attempts
+                WHERE account_hash=? AND academic_year=? AND semester_term=?
+                  AND item_type=? AND item_id=?
+                """,
+                (account_hash, str(TAHUN_AJARAN), str(SEMESTER_TERM), item_type, item_id),
+            ).fetchone()
+            state = row[1] if row else "unknown"
+            attempt = row[0] if row else "unknown"
+            raise RuntimeError(
+                f"Submission attempt already recorded (state={state}, attempt_id={attempt}). "
+                "Verify the official portal before any manual ledger reset; automatic retry is blocked."
+            ) from exc
+    return attempt_id
+
+
+def update_submission_attempt(attempt_id: str, state: str, http_status: int | None = None) -> None:
+    if state not in {"response_received", "portal_verified"}:
+        raise ValueError("Invalid submission-attempt state.")
+    with sqlite3.connect(ATTEMPT_LEDGER_PATH) as db:
+        result = db.execute(
+            "UPDATE submission_attempts SET state=?, http_status=? WHERE attempt_id=?",
+            (state, http_status, attempt_id),
+        )
+        if result.rowcount != 1:
+            raise RuntimeError("Submission attempt reservation was not found.")
+
+
 def validate_settings() -> None:
     if _settings is None:
         raise RuntimeError("Missing settings.py. Copy settings.example.py locally; never commit settings.py.")
@@ -292,8 +364,15 @@ def main() -> int:
                 args.submit,
                 f"course {detail} [{code}] (10 answers={DEFAULT_PENILAIAN}; comment blank)",
             ):
+                attempt_id = reserve_submission_attempt("course", code)
                 response = submit_course(session)
-                LOG.info("Course submission request returned HTTP %s; verify portal status.", response.status_code)
+                update_submission_attempt(attempt_id, "response_received", response.status_code)
+                pending_after = change_to_course(session, code)
+                if not pending_after:
+                    update_submission_attempt(attempt_id, "portal_verified", response.status_code)
+                    LOG.info("Course submission portal state verified (attempt %s).", attempt_id)
+                else:
+                    LOG.warning("Course response received but portal completion is not verified; automatic retry is blocked (attempt %s).", attempt_id)
             elif course_pending:
                 LOG.info("Course submission skipped (dry-run or not confirmed).")
 
@@ -307,8 +386,15 @@ def main() -> int:
                     args.submit,
                     f"lecturer {name} for {detail} (10 answers={DEFAULT_PENILAIAN}; comment blank)",
                 ):
+                    lecturer_attempt_id = reserve_submission_attempt("lecturer", lecturer["path"])
                     response = submit_lecturer(session)
-                    LOG.info("Lecturer submission request returned HTTP %s; verify portal status.", response.status_code)
+                    update_submission_attempt(lecturer_attempt_id, "response_received", response.status_code)
+                    pending_after, _ = change_to_lecturer(session, lecturer["path"])
+                    if not pending_after:
+                        update_submission_attempt(lecturer_attempt_id, "portal_verified", response.status_code)
+                        LOG.info("Lecturer submission portal state verified (attempt %s).", lecturer_attempt_id)
+                    else:
+                        LOG.warning("Lecturer response received but portal completion is not verified; automatic retry is blocked (attempt %s).", lecturer_attempt_id)
                 else:
                     LOG.info("Lecturer submission skipped (dry-run or not confirmed).")
     return 0
