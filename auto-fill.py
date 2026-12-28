@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import logging
+import os
+import re
 import sys
 from typing import Any
 from urllib.parse import urlencode, urljoin
@@ -48,7 +51,7 @@ def encrypt(username: str, password: str, public_key_pem: str) -> str:
     public_key = RSA.import_key(public_key_pem)
     cipher = PKCS1_v1_5.new(public_key)
     payload = {"u": username, "p": password, "dm": "", "ps": ""}
-    encrypted = cipher.encrypt(__import__("json").dumps(payload).encode("utf-8"))
+    encrypted = cipher.encrypt(json.dumps(payload).encode("utf-8"))
     return base64.b64encode(encrypted).decode("ascii")
 
 
@@ -223,6 +226,23 @@ def confirm_submission(enabled: bool, description: str, input_fn=input) -> bool:
     return answer.strip() == "YES"
 
 
+def validate_settings() -> None:
+    required = {
+        "CLIENT_ID": CLIENT_ID, "NRP": NRP, "PASSWORD": PASSWORD,
+        "TAHUN_AJARAN": TAHUN_AJARAN, "SEMESTER_TERM": SEMESTER_TERM,
+    }
+    placeholders = {"", "XXX", "REPLACE_WITH_VALUE", "YOUR_STUDENT_ID", "YOUR_PASSWORD"}
+    missing = [name for name, value in required.items() if not value or str(value).strip() in placeholders or "REPLACE_" in str(value)]
+    if missing:
+        raise RuntimeError("Configure these settings before login: " + ", ".join(missing))
+    if not re.fullmatch(r"20\d{2}", str(TAHUN_AJARAN)):
+        raise RuntimeError("TAHUN_AJARAN must be the current four-digit academic year.")
+    if str(SEMESTER_TERM) not in {"1", "2"}:
+        raise RuntimeError("SEMESTER_TERM must be 1 or 2.")
+    if not isinstance(DEFAULT_PENILAIAN, int) or not 1 <= DEFAULT_PENILAIAN <= 5:
+        raise RuntimeError("DEFAULT_PENILAIAN must be an integer from 1 to 5; verify the portal's current scale.")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -241,7 +261,10 @@ def main() -> int:
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(levelname)s: %(message)s",
     )
+    validate_settings()
     with requests.Session() as session:
+        session.trust_env = False
+        session.verify = True
         if PROXY_URL:
             session.proxies.update({"http": PROXY_URL, "https": PROXY_URL})
         login(session)
@@ -254,7 +277,10 @@ def main() -> int:
         for code, detail in courses:
             course_pending = change_to_course(session, code)
             LOG.info("Course: %s (%s); pending=%s", detail, code, course_pending)
-            if course_pending and confirm_submission(args.submit, f"course {detail} [{code}]"):
+            if course_pending and confirm_submission(
+                args.submit,
+                f"course {detail} [{code}] (10 answers={DEFAULT_PENILAIAN}; comment blank)",
+            ):
                 response = submit_course(session)
                 LOG.info("Course submission request returned HTTP %s; verify portal status.", response.status_code)
             elif course_pending:
@@ -266,7 +292,10 @@ def main() -> int:
                     LOG.info("Lecturer already completed: %s", name)
                     continue
                 LOG.info("Lecturer: %s; pending=True", name)
-                if confirm_submission(args.submit, f"lecturer {name} for {detail}"):
+                if confirm_submission(
+                    args.submit,
+                    f"lecturer {name} for {detail} (10 answers={DEFAULT_PENILAIAN}; comment blank)",
+                ):
                     response = submit_lecturer(session)
                     LOG.info("Lecturer submission request returned HTTP %s; verify portal status.", response.status_code)
                 else:
