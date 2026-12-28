@@ -229,7 +229,7 @@ def validate_settings() -> None:
     if _settings is None:
         raise RuntimeError("Missing settings.py. Copy settings.example.py locally; never commit settings.py.")
     required = {
-        "CLIENT_ID": CLIENT_ID, "NRP": NRP, "PASSWORD": PASSWORD,
+        "CLIENT_ID": CLIENT_ID, "NONCE": NONCE, "STATE": STATE, "NRP": NRP, "PASSWORD": PASSWORD,
         "TAHUN_AJARAN": TAHUN_AJARAN, "SEMESTER_TERM": SEMESTER_TERM,
     }
     placeholders = {"", "XXX", "REPLACE_WITH_VALUE", "YOUR_STUDENT_ID", "YOUR_PASSWORD"}
