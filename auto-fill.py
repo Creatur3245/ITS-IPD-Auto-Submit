@@ -5,13 +5,11 @@ from typing import List, Tuple
 from settings import *
 from pwn import log
 import requests
-import urllib3
 import base64
 import json
 import re
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-proxy = {'http': 'http://127.0.0.1:8080', 'https': 'http://127.0.0.1:8080'} # burp debug
+
 
 def encrypt(username, password, pubkey) -> bytes:
     public_key = RSA.importKey(pubkey)
@@ -49,7 +47,6 @@ def login():
     try:
         pubkey = soup.find('input', {'id': 'pubkey'})['value']
         pubkey = pubkey.replace("\t", "")
-        log.info(pubkey)
     except Exception as e:
         log.failure('failed to get pubkey')
         exit(1)
@@ -77,8 +74,6 @@ def login():
         log.failure('failed to login')
         exit(1)
 
-    for c in client.cookies:
-        log.info("%s | %s | %s", c.name, c.value, c.domain)
 
 def get_courses() -> Tuple[List[str], List[str]]:
     client.get("https://akademik.its.ac.id/home.php", allow_redirects=True)
@@ -95,7 +90,7 @@ def get_courses() -> Tuple[List[str], List[str]]:
     except Exception as e:
         log.failure(f'Failed to parse the course list: {e}')
         exit(1)
-    
+
     for i in range(len(courses_code)):
         log.success(f'{courses_code[i]}: {courses_detail[i]}')
     return courses_code, courses_detail
@@ -116,7 +111,7 @@ def change_to_course_ipd(code) -> bool:
     if res.status_code != 200:
         log.failure('failed to change course: %s', code)
         exit(1)
-    
+
     if 'Anda sudah mengisi kuesioner untuk matakuliah ini' in res.text:
         return False
     return True
@@ -222,13 +217,16 @@ def main():
             log.success("IPD mata kuliah %s sudah terisi", details[i].split("-")[1].strip())
 
     # ipd dosen
-    for code in enumerate(codes):
+    for code in codes:
         lecturers = get_lecturer_list(code)
         for lecturer in lecturers:
             if(change_to_lecturer_ipd(lecturer)):
                 submit_lecturer_ipd()
 
 if __name__ == '__main__':
-    global client
-    client = requests.Session()
-    main()
+    raise SystemExit(
+        "SAFETY BLOCK: automatic ITS-IPD submissions are disabled. "
+        "This legacy script submits permanent evaluations without per-item review. "
+        "Do not bypass this guard; use the official portal manually until a reviewed "
+        "read-only preview and explicit per-submission approval workflow is implemented."
+    )
