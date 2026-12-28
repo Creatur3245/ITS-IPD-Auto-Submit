@@ -17,7 +17,7 @@ A local helper for reviewing ITS course and lecturer questionnaire pages.
 3. Copy `settings.example.py` to `settings.py` and fill in your own values.
 4. Keep `settings.py` local; it is ignored by Git.
 5. Run `python auto-fill.py --limit 1` first to inspect one course in preview mode.
-6. Only if the displayed course/lecturer and proposed default score are correct, run `python auto-fill.py --submit --limit 1` and confirm each individual entry.
+6. Only if the displayed course/lecturer and proposed default score are correct, verify the live portal's score range, set `SCORE_SCALE_CONFIRMED = True` in local `settings.py`, then run `python auto-fill.py --submit --limit 1` and confirm each individual entry. Without that explicit scale confirmation, `--submit` fails closed.
 
 The script does not claim a questionnaire was accepted merely because the server returned HTTP 200. Verify completion in the official portal after every request.
 
