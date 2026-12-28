@@ -1,4 +1,26 @@
 # ITS-IPD-Auto-Submit
 
-## How To Use
-figure it yourself
+A local helper for reviewing ITS course and lecturer questionnaire pages.
+
+## Safety defaults
+
+- Running `python auto-fill.py` is **read-only preview mode**. It does not submit any questionnaire.
+- To enable submission requests, pass `--submit`. Each course and each lecturer then requires a separate interactive confirmation: type the exact word `YES`.
+- There is no unattended `--yes` or bulk-submit option.
+- Session-cookie values, passwords, and RSA ciphertext are never logged.
+- TLS verification stays enabled. A local proxy is optional and must be configured explicitly.
+
+## Setup
+
+1. Create a virtual environment.
+2. Install `requirements.txt`.
+3. Copy `settings.example.py` to `settings.py` and fill in your own values.
+4. Keep `settings.py` local; it is ignored by Git.
+5. Run `python auto-fill.py --limit 1` first to inspect one course in preview mode.
+6. Only if the displayed course/lecturer and proposed default score are correct, run `python auto-fill.py --submit --limit 1` and confirm each individual entry.
+
+The script does not claim a questionnaire was accepted merely because the server returned HTTP 200. Verify completion in the official portal after every request.
+
+## Limitations
+
+The ITS portal is an external system. Its HTML, authentication flow, and submission responses can change. If parsing or authentication is ambiguous, the script stops rather than guessing. This repository does not include official ITS documentation or authorization to submit on anyone else's behalf.
