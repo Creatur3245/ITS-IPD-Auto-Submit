@@ -1,2 +1,13 @@
 settings.py
-*pycache*
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.log
+artifacts/
+
+# Local idempotency history for live questionnaire submissions.
+submission_attempts.sqlite3
