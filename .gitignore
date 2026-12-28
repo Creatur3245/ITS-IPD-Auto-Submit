@@ -8,3 +8,6 @@ __pycache__/
 .ruff_cache/
 *.log
 artifacts/
+
+# Local idempotency history for live questionnaire submissions.
+submission_attempts.sqlite3
