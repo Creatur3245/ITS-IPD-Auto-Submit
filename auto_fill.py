@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """ITS course/lecturer questionnaire helper.
 
 Safe by default: read-only preview unless --submit is supplied. Even with
