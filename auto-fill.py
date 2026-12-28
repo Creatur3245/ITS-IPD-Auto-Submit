@@ -29,6 +29,7 @@ except ImportError:
 
 CLIENT_ID = getattr(_settings, "CLIENT_ID", "")
 DEFAULT_PENILAIAN = getattr(_settings, "DEFAULT_PENILAIAN", 3)
+SCORE_SCALE_CONFIRMED = getattr(_settings, "SCORE_SCALE_CONFIRMED", False)
 NONCE = getattr(_settings, "NONCE", "")
 NRP = getattr(_settings, "NRP", "")
 PASSWORD = getattr(_settings, "PASSWORD", "")
@@ -263,6 +264,8 @@ def main() -> int:
         format="%(levelname)s: %(message)s",
     )
     validate_settings()
+    if args.submit and not SCORE_SCALE_CONFIRMED:
+        raise RuntimeError("Before submitting, verify the live portal score scale and set SCORE_SCALE_CONFIRMED = True in local settings.py.")
     with requests.Session() as session:
         session.trust_env = False
         session.verify = True
