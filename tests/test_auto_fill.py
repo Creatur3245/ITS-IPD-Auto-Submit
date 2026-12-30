@@ -2,7 +2,11 @@ import base64
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
+
+# unittest discovery starts with tests/ on sys.path; add the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 settings = types.ModuleType("settings")
 settings.CLIENT_ID = "test-client"
