@@ -1,234 +1,300 @@
-from Crypto.PublicKey import RSA
-from Crypto.Cipher import PKCS1_v1_5
-from bs4 import BeautifulSoup
+#!/usr/bin/env python3
+"""Review and, only with explicit opt-in, submit ITS course/lecturer evaluations.
+
+Default behavior is dry-run. Use --submit to request submissions; the program
+then requires the operator to type SUBMIT before sending evaluation forms.
+Credentials belong in the ignored settings.py file, never in source control.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
 from typing import List, Tuple
-from settings import *
-from pwn import log
+from urllib.parse import urlencode
+
 import requests
-import urllib3
-import base64
-import json
-import re
+from bs4 import BeautifulSoup
+from Crypto.Cipher import PKCS1_v1_5
+from Crypto.PublicKey import RSA
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-proxy = {'http': 'http://127.0.0.1:8080', 'https': 'http://127.0.0.1:8080'} # burp debug
+import settings
 
-def encrypt(username, password, pubkey) -> bytes:
-    public_key = RSA.importKey(pubkey)
+LOGGER = logging.getLogger("its_ipd")
+REQUEST_TIMEOUT_SECONDS = 30
+LOGIN_URL = "https://my.its.ac.id/signin"
+PORTAL_URL = "https://portal.its.ac.id/api/auth"
+ACADEMIC_URL = "https://akademik.its.ac.id"
+
+
+def encrypt(username: str, password: str, public_key_pem: str) -> str:
+    """Encrypt the portal's expected credential payload with its supplied key."""
+    public_key = RSA.import_key(public_key_pem)
     cipher = PKCS1_v1_5.new(public_key)
-
-    plaintext = {
+    payload = {
         "u": username,
         "p": password,
-        "dm": '',
-        "ps": ''
+        "dm": "",
+        "ps": "",
     }
+    encrypted = cipher.encrypt(__import__("json").dumps(payload).encode("utf-8"))
+    import base64
 
-    plaintext_str = json.dumps(plaintext)
-    encrypted_data = cipher.encrypt(plaintext_str.encode('utf-8'))
-    encrypted_base64 = base64.b64encode(encrypted_data).decode('utf-8')
+    return base64.b64encode(encrypted).decode("ascii")
 
-    return encrypted_base64
 
-def login():
-    res = client.get(
-        'https://my.its.ac.id/signin' + \
-        '?response_type=code' + \
-        '&redirect_uri=https%3A%2F%2Fportal.its.ac.id%2Fapi%2Fauth' + \
-        f'&client_id={CLIENT_ID}' + \
-        f'&nonce={NONCE}' + \
-        f'&state={STATE}' + \
-        '&scope=group+resource+role+openid'
+def validate_settings() -> None:
+    required = (
+        "CLIENT_ID",
+        "NONCE",
+        "STATE",
+        "NRP",
+        "PASSWORD",
+        "DEFAULT_PENILAIAN",
+        "TAHUN_AJARAN",
+        "SEMESTER_TERM",
+    )
+    missing = [name for name in required if not getattr(settings, name, None)]
+    if missing:
+        raise RuntimeError(
+            "Missing required settings in ignored settings.py: " + ", ".join(missing)
         )
+    score = settings.DEFAULT_PENILAIAN
+    if not isinstance(score, int) or not 1 <= score <= 5:
+        raise ValueError("DEFAULT_PENILAIAN must be an integer from 1 through 5.")
 
-    if res.status_code != 200:
-        log.failure('failed to get login page')
-        exit(1)
 
-    soup = BeautifulSoup(res.text, 'html.parser')
-    try:
-        pubkey = soup.find('input', {'id': 'pubkey'})['value']
-        pubkey = pubkey.replace("\t", "")
-        log.info(pubkey)
-    except Exception as e:
-        log.failure('failed to get pubkey')
-        exit(1)
+def login(client: requests.Session) -> None:
+    query = urlencode(
+        {
+            "response_type": "code",
+            "redirect_uri": PORTAL_URL,
+            "client_id": settings.CLIENT_ID,
+            "nonce": settings.NONCE,
+            "state": settings.STATE,
+            "scope": "group resource role openid",
+        }
+    )
+    response = client.get(
+        f"{LOGIN_URL}?{query}", timeout=REQUEST_TIMEOUT_SECONDS
+    )
+    response.raise_for_status()
 
-    content = encrypt(NRP, PASSWORD, pubkey)
-    try:
-        res = client.post('https://my.its.ac.id/signin', data={
-            'client_id': CLIENT_ID,
-            'response_type': 'code',
-            'scope': 'group resource role openid',
-            'state': STATE,
-            'prompt': '',
-            'redirect_uri': 'https://portal.its.ac.id/api/auth',
-            'nonce': NONCE,
-            'content': content,
-            'password_state': True,
-            'device_method': ''
-        }, allow_redirects=True)
-    except Exception as e:
-        log.failure("failed to login")
-        print(e)
-        exit(1)
+    soup = BeautifulSoup(response.text, "html.parser")
+    key_input = soup.find("input", {"id": "pubkey"})
+    if not key_input or not key_input.get("value"):
+        raise RuntimeError("Login page did not provide the expected public key.")
+    public_key = key_input["value"].replace("\t", "")
 
-    if res.status_code != 200:
-        log.failure('failed to login')
-        exit(1)
+    encrypted_content = encrypt(settings.NRP, settings.PASSWORD, public_key)
+    response = client.post(
+        LOGIN_URL,
+        data={
+            "client_id": settings.CLIENT_ID,
+            "response_type": "code",
+            "scope": "group resource role openid",
+            "state": settings.STATE,
+            "prompt": "",
+            "redirect_uri": PORTAL_URL,
+            "nonce": settings.NONCE,
+            "content": encrypted_content,
+            "password_state": True,
+            "device_method": "",
+        },
+        allow_redirects=True,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
 
-    for c in client.cookies:
-        log.info("%s | %s | %s", c.name, c.value, c.domain)
+    # Never log cookie values: they are bearer credentials.
+    cookie_names = [cookie.name for cookie in client.cookies]
+    LOGGER.info("Login request completed; session cookie names: %s", cookie_names)
 
-def get_courses() -> Tuple[List[str], List[str]]:
-    client.get("https://akademik.its.ac.id/home.php", allow_redirects=True)
-    res = client.get("https://akademik.its.ac.id/ipd_kuesionermk.php", allow_redirects=True)
 
-    soup = BeautifulSoup(res.text, 'html.parser')
-    value_pattern = r'<option\s+[^>]*value=["\']([^"\']+)["\']'
-    str_pattern = r'<option[^>]*value="[^"]+"[^>]*>(.*?)</option>'
+def get_courses(client: requests.Session) -> Tuple[List[str], List[str]]:
+    response = client.get(
+        f"{ACADEMIC_URL}/home.php",
+        allow_redirects=True,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    response = client.get(
+        f"{ACADEMIC_URL}/ipd_kuesionermk.php",
+        allow_redirects=True,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
 
-    try:
-        select = soup.find('select', {'name': 'mk_kuesioner', 'id': 'mk_kuesioner'})
-        courses_code = re.findall(value_pattern, str(select ))
-        courses_detail = re.findall(str_pattern, str(select))
-    except Exception as e:
-        log.failure(f'Failed to parse the course list: {e}')
-        exit(1)
+    soup = BeautifulSoup(response.text, "html.parser")
+    select = soup.find("select", {"name": "mk_kuesioner", "id": "mk_kuesioner"})
+    if select is None:
+        raise RuntimeError("Course selector was not found; portal markup may have changed.")
 
-    for i in range(len(courses_code)):
-        log.success(f'{courses_code[i]}: {courses_detail[i]}')
-    return courses_code, courses_detail
+    options = [
+        option
+        for option in select.find_all("option")
+        if option.get("value") and option.get_text(strip=True)
+    ]
+    codes = [option["value"] for option in options]
+    details = [option.get_text(" ", strip=True) for option in options]
+    if len(codes) != len(details):
+        raise RuntimeError("Course code/detail counts do not match.")
+    for code, detail in zip(codes, details):
+        LOGGER.info("Found course %s: %s", code, detail)
+    return codes, details
 
-def change_to_course_ipd(code) -> bool:
-    res = client.post("https://akademik.its.ac.id/ipd_kuesionermk.php", data={
-        "semesterTerm": SEMESTER_TERM,
-        "thnAjaran": TAHUN_AJARAN,
-        "act": "mkchange",
-        "key": "",
-        "scroll": "",
-        "page": "1",
-        "sort": "1",
-        "filter": "",
-        "mk_kuesioner": code
-    })
 
-    if res.status_code != 200:
-        log.failure('failed to change course: %s', code)
-        exit(1)
+def change_to_course_ipd(client: requests.Session, code: str) -> bool:
+    response = client.post(
+        f"{ACADEMIC_URL}/ipd_kuesionermk.php",
+        data={
+            "semesterTerm": settings.SEMESTER_TERM,
+            "thnAjaran": settings.TAHUN_AJARAN,
+            "act": "mkchange",
+            "key": "",
+            "scroll": "",
+            "page": "1",
+            "sort": "1",
+            "filter": "",
+            "mk_kuesioner": code,
+        },
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    return "Anda sudah mengisi kuesioner untuk matakuliah ini" not in response.text
 
-    if 'Anda sudah mengisi kuesioner untuk matakuliah ini' in res.text:
+
+def submit_course_ipd(client: requests.Session) -> None:
+    response = client.post(
+        f"{ACADEMIC_URL}/ipd_kuesionermk.php",
+        data={
+            "act": "inputKuesioner",
+            **{f"MK{i}": settings.DEFAULT_PENILAIAN for i in range(1, 11)},
+            "txtKomentar": "",
+            "chkPermanent": "1",
+            "button": "SIMPAN",
+        },
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    LOGGER.info("Course evaluation submission request returned HTTP %s.", response.status_code)
+
+
+def get_lecturer_list(client: requests.Session, code: str) -> List[str]:
+    response = client.post(
+        f"{ACADEMIC_URL}/ipd_kuesionermk.php",
+        data={
+            "semesterTerm": settings.SEMESTER_TERM,
+            "thnAjaran": settings.TAHUN_AJARAN,
+            "act": "mkchange",
+            "key": "",
+            "scroll": "",
+            "page": "1",
+            "sort": "1",
+            "filter": "",
+            "mk_kuesioner": code,
+        },
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "html.parser")
+    form = soup.find("form", {"name": "form2", "id": "form2"})
+    if form is None:
+        raise RuntimeError(f"Lecturer form not found for course {code}.")
+
+    table = form.find("table", {"class": "FilterBox"})
+    if table is None:
+        raise RuntimeError(f"Lecturer table not found for course {code}.")
+
+    paths: List[str] = []
+    for row in table.find_all("tr"):
+        if "Isi Kuesioner" in row.get_text(" ", strip=True):
+            continue
+        anchor = row.find("a", href=True)
+        if anchor:
+            paths.append(anchor["href"])
+            LOGGER.info("Found lecturer entry for course %s.", code)
+    return paths
+
+
+def change_to_lecturer_ipd(client: requests.Session, path: str) -> bool:
+    response = client.get(
+        f"{ACADEMIC_URL}/{path.lstrip('/')}",
+        allow_redirects=True,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    if "Anda sudah mengisi kuesioner untuk dosen di matakuliah ini" in response.text:
+        LOGGER.info("Lecturer evaluation already completed.")
         return False
+
+    soup = BeautifulSoup(response.text, "html.parser")
+    form = soup.find("form", {"name": "form2", "id": "form2"})
+    if form is None:
+        raise RuntimeError("Lecturer evaluation form not found; portal markup may have changed.")
     return True
 
-def submit_course_ipd():
-    res = client.post("https://akademik.its.ac.id/ipd_kuesionermk.php", data={
-        "act": "inputKuesioner",
-        "MK1": DEFAULT_PENILAIAN,
-        "MK2": DEFAULT_PENILAIAN,
-        "MK3": DEFAULT_PENILAIAN,
-        "MK4": DEFAULT_PENILAIAN,
-        "MK5": DEFAULT_PENILAIAN,
-        "MK6": DEFAULT_PENILAIAN,
-        "MK7": DEFAULT_PENILAIAN,
-        "MK8": DEFAULT_PENILAIAN,
-        "MK9": DEFAULT_PENILAIAN,
-        "MK10": DEFAULT_PENILAIAN,
-        "txtKomentar": "",
-        "chkPermanent": "1",
-        "button": "SIMPAN"
-    })
 
-def get_lecturer_list(code) -> List[str]:
-    res = client.post("https://akademik.its.ac.id/ipd_kuesionermk.php", data={
-        "semesterTerm": SEMESTER_TERM,
-        "thnAjaran": TAHUN_AJARAN,
-        "act": "mkchange",
-        "key": "",
-        "scroll": "",
-        "page": "1",
-        "sort": "1",
-        "filter": "",
-        "mk_kuesioner": code
-    })
+def submit_lecturer_ipd(client: requests.Session) -> None:
+    response = client.post(
+        f"{ACADEMIC_URL}/ipd_kuesionerdosen.php",
+        data={
+            "act": "inputKuesioner",
+            **{f"DO{i}": settings.DEFAULT_PENILAIAN for i in range(1, 11)},
+            "txtKomentar": "",
+            "chkPermanent": "1",
+            "button": "SIMPAN",
+        },
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    LOGGER.info("Lecturer evaluation submission request returned HTTP %s.", response.status_code)
 
-    soup = BeautifulSoup(res.text, 'html.parser')
-    href_pattern = r'href="([^"]+)"'
 
-    try:
-        form = soup.find('form', {'name': 'form2', 'id': 'form2'})
-        lecturer_path = re.findall(href_pattern, str(form))
+def confirm_submission() -> bool:
+    print(
+        "\nWARNING: this sends permanent evaluation submissions to the ITS portal. "
+        "Review your ratings and confirm they reflect your own assessment."
+    )
+    return input('Type "SUBMIT" to continue: ').strip() == "SUBMIT"
 
-        table = form.find('table', {'class': 'FilterBox'})
-        entries = table.find_all('tr')
-        for entry in entries:
-            if 'Isi Kuesioner' in entry.text:
-                continue
-            lecturer_name = entry.find('td').text.split("-")[1].strip()
-            log.success("IPD dosen %s sudah terisi", lecturer_name)
 
-        return lecturer_path
-    except Exception as e:
-        log.failure(f'Failed to parse the lecturer list: {e}')
-        exit(1)
+def main(submit: bool = False) -> None:
+    validate_settings()
+    if submit and not confirm_submission():
+        LOGGER.warning("Submission cancelled; no evaluation forms were sent.")
+        return
 
-def change_to_lecturer_ipd(path) -> bool:
-    res = client.get(f'https://akademik.its.ac.id/{path}', allow_redirects=True)
+    with requests.Session() as client:
+        # requests verifies TLS certificates by default. Do not disable verification.
+        login(client)
+        codes, details = get_courses(client)
 
-    soup = BeautifulSoup(res.text, 'html.parser')
-    h3_pattern = pattern = r'<h3>(.*?)</h3>'
+        for code, detail in zip(codes, details):
+            course_pending = change_to_course_ipd(client, code)
+            if course_pending:
+                LOGGER.info("Course evaluation pending: %s (%s).", detail, code)
+                if submit:
+                    submit_course_ipd(client)
+                else:
+                    LOGGER.info("Dry run: course evaluation was not submitted.")
 
-    try:
-        form = soup.find('form', {'name': 'form2', 'id': 'form2'})
-        lecturer_name = re.findall(h3_pattern, str(form))
-    except Exception as e:
-        log.failure(f'Failed to parse the lecturer page: {e}')
-        exit(1)
+            lecturer_paths = get_lecturer_list(client, code)
+            for path in lecturer_paths:
+                if change_to_lecturer_ipd(client, path):
+                    LOGGER.info("Lecturer evaluation pending for course %s.", code)
+                    if submit:
+                        submit_lecturer_ipd(client)
+                    else:
+                        LOGGER.info("Dry run: lecturer evaluation was not submitted.")
 
-    if 'Anda sudah mengisi kuesioner untuk dosen di matakuliah ini' in res.text:
-        log.success("IPD dosen %s sudah terisi", lecturer_name[1])
-        return False
-    log.info("mengisi IPD dosen %s", lecturer_name[1])
-    return True
 
-def submit_lecturer_ipd():
-    res = client.post("https://akademik.its.ac.id/ipd_kuesionerdosen.php", data={
-        "act": "inputKuesioner",
-        "DO1": DEFAULT_PENILAIAN,
-        "DO2": DEFAULT_PENILAIAN,
-        "DO3": DEFAULT_PENILAIAN,
-        "DO4": DEFAULT_PENILAIAN,
-        "DO5": DEFAULT_PENILAIAN,
-        "DO6": DEFAULT_PENILAIAN,
-        "DO7": DEFAULT_PENILAIAN,
-        "DO8": DEFAULT_PENILAIAN,
-        "DO9": DEFAULT_PENILAIAN,
-        "DO10": DEFAULT_PENILAIAN,
-        "txtKomentar": "",
-        "chkPermanent": "1",
-        "button": "SIMPAN"
-    })
-
-def main():
-    login()
-    codes, details = get_courses()
-
-    # ipd mata kuliah
-    for i, code in enumerate(codes):
-        if(change_to_course_ipd(code)):
-            log.info("mengisi IPD mata kuliah %s", details[i].split("-")[1].strip())
-            submit_course_ipd()
-        else:
-            log.success("IPD mata kuliah %s sudah terisi", details[i].split("-")[1].strip())
-
-    # ipd dosen
-    for code in enumerate(codes):
-        lecturers = get_lecturer_list(code)
-        for lecturer in lecturers:
-            if(change_to_lecturer_ipd(lecturer)):
-                submit_lecturer_ipd()
-
-if __name__ == '__main__':
-    global client
-    client = requests.Session()
-    main()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--submit",
+        action="store_true",
+        help="Submit evaluations after an explicit interactive confirmation.",
+    )
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    main(submit=parser.parse_args().submit)
