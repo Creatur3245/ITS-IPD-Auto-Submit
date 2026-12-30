@@ -1,4 +1,5 @@
 import base64
+import importlib.util
 import sys
 import types
 import unittest
@@ -19,7 +20,11 @@ settings.TAHUN_AJARAN = "2026"
 settings.SEMESTER_TERM = "1"
 sys.modules["settings"] = settings
 
-import auto_fill
+module_path = Path(__file__).resolve().parents[1] / "auto-fill.py"
+spec = importlib.util.spec_from_file_location("auto_fill", module_path)
+auto_fill = importlib.util.module_from_spec(spec)
+sys.modules["auto_fill"] = auto_fill
+spec.loader.exec_module(auto_fill)
 
 
 class AutoFillTests(unittest.TestCase):
