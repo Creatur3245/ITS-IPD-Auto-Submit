@@ -8,6 +8,8 @@ Credentials belong in the ignored settings.py file, never in source control.
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import logging
 from typing import List, Tuple
 from urllib.parse import urlencode
@@ -36,9 +38,7 @@ def encrypt(username: str, password: str, public_key_pem: str) -> str:
         "dm": "",
         "ps": "",
     }
-    encrypted = cipher.encrypt(__import__("json").dumps(payload).encode("utf-8"))
-    import base64
-
+    encrypted = cipher.encrypt(json.dumps(payload).encode("utf-8"))
     return base64.b64encode(encrypted).decode("ascii")
 
 
@@ -217,7 +217,7 @@ def get_lecturer_list(client: requests.Session, code: str) -> List[str]:
     return paths
 
 
-def change_to_lecturer_ipd(client: requests.Session, path: str) -> bool:
+def change_to_lecturer_ipd(client: requests.Session, path: str) -> str | None:
     response = client.get(
         f"{ACADEMIC_URL}/{path.lstrip('/')}",
         allow_redirects=True,
@@ -226,13 +226,14 @@ def change_to_lecturer_ipd(client: requests.Session, path: str) -> bool:
     response.raise_for_status()
     if "Anda sudah mengisi kuesioner untuk dosen di matakuliah ini" in response.text:
         LOGGER.info("Lecturer evaluation already completed.")
-        return False
+        return None
 
     soup = BeautifulSoup(response.text, "html.parser")
     form = soup.find("form", {"name": "form2", "id": "form2"})
     if form is None:
         raise RuntimeError("Lecturer evaluation form not found; portal markup may have changed.")
-    return True
+    heading = form.find("h3")
+    return heading.get_text(" ", strip=True) if heading else "lecturer (name unavailable)"
 
 
 def submit_lecturer_ipd(client: requests.Session) -> None:
@@ -251,20 +252,18 @@ def submit_lecturer_ipd(client: requests.Session) -> None:
     LOGGER.info("Lecturer evaluation submission request returned HTTP %s.", response.status_code)
 
 
-def confirm_submission() -> bool:
+def confirm_submission(kind: str, label: str, score: int) -> bool:
     print(
-        "\nWARNING: this sends permanent evaluation submissions to the ITS portal. "
-        "Review your ratings and confirm they reflect your own assessment."
+        f"\nPERMANENT SUBMISSION: {kind} evaluation for {label}. "
+        f"Every question will receive {score}/5 and the form is marked permanent. "
+        "Submit only if this rating reflects your own assessment."
     )
-    return input('Type "SUBMIT" to continue: ').strip() == "SUBMIT"
+    expected = f"SUBMIT {kind.upper()}"
+    return input(f'Type "{expected}" to submit this one form: ').strip() == expected
 
 
 def main(submit: bool = False) -> None:
     validate_settings()
-    if submit and not confirm_submission():
-        LOGGER.warning("Submission cancelled; no evaluation forms were sent.")
-        return
-
     with requests.Session() as client:
         # requests verifies TLS certificates by default. Do not disable verification.
         login(client)
@@ -274,19 +273,20 @@ def main(submit: bool = False) -> None:
             course_pending = change_to_course_ipd(client, code)
             if course_pending:
                 LOGGER.info("Course evaluation pending: %s (%s).", detail, code)
-                if submit:
+                if submit and confirm_submission("course", f"{detail} ({code})", settings.DEFAULT_PENILAIAN):
                     submit_course_ipd(client)
                 else:
-                    LOGGER.info("Dry run: course evaluation was not submitted.")
+                    LOGGER.info("Course evaluation not submitted.")
 
             lecturer_paths = get_lecturer_list(client, code)
             for path in lecturer_paths:
-                if change_to_lecturer_ipd(client, path):
-                    LOGGER.info("Lecturer evaluation pending for course %s.", code)
-                    if submit:
+                lecturer_name = change_to_lecturer_ipd(client, path)
+                if lecturer_name:
+                    LOGGER.info("Lecturer evaluation pending: %s (course %s).", lecturer_name, code)
+                    if submit and confirm_submission("lecturer", f"{lecturer_name} (course {code})", settings.DEFAULT_PENILAIAN):
                         submit_lecturer_ipd(client)
                     else:
-                        LOGGER.info("Dry run: lecturer evaluation was not submitted.")
+                        LOGGER.info("Lecturer evaluation not submitted.")
 
 
 if __name__ == "__main__":
@@ -294,7 +294,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--submit",
         action="store_true",
-        help="Submit evaluations after an explicit interactive confirmation.",
+        help="Enable per-form submissions; each form requires a separate typed confirmation.",
     )
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     main(submit=parser.parse_args().submit)
